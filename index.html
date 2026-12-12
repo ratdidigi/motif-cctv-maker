@@ -9,10 +9,11 @@
 
 /* v2: compact switches and direct canvas editing */
 .toggleline{display:flex;align-items:center;justify-content:flex-start;gap:9px;min-width:0;margin:9px 0 13px;color:#b5bec2;font-size:12px;font-weight:650;line-height:1.4;cursor:pointer;white-space:normal;word-break:keep-all}.toggleline input[type=checkbox]{width:16px;height:16px;min-width:16px;flex:0 0 16px;margin:0;accent-color:var(--accent)}.toggleline span{flex:1;min-width:0}.panel-switches{display:grid;grid-template-columns:1fr 1fr;gap:4px 8px;margin-bottom:14px}.panel-switches .toggleline{margin:3px 0}.stagebar{flex-wrap:wrap}.stagebar label{white-space:nowrap;flex:none}.canvaswrap canvas{touch-action:none;cursor:default}.canvaswrap.dragging canvas{cursor:grab}.image-adjust{margin:0 0 12px;border:1px solid #394146;border-radius:4px;padding:8px}.image-adjust summary{font-size:12px;color:#b5bec2;cursor:pointer}.image-adjust .field{margin:9px 0}.image-adjust .btn{width:100%}.grouphead .toggleline{margin:0;font-weight:500}.grouphead .toggleline span{white-space:nowrap}.group.is-hidden{opacity:.65}.stagefoot{flex-wrap:wrap}
+.btn.ooc-btn{color:var(--accent);border-color:#526b69}.btn.ooc-btn:hover{background:#293c3b}
 </style>
 </head>
 <body>
-<header class="top"><div class="brand">OBSERVE<i>//</i> <small>CHARACTER MOTIF EDITOR</small></div><div class="actions"><button class="btn" id="openProject">불러오기</button><input id="projectFile" type="file" accept=".json,application/json" hidden><button class="btn" id="saveProject">프로젝트 저장</button><select id="resolution" class="exportselect" aria-label="PNG 해상도"><option value="2">2× · 2880px</option><option value="3" selected>3× · 4320px</option><option value="4">4× · 5760px</option></select><button class="btn primary" id="export">PNG 저장 ↗</button></div></header>
+<header class="top"><div class="brand">OBSERVE<i>//</i> <small>CHARACTER MOTIF EDITOR</small></div><div class="actions"><button type="button" class="btn ooc-btn" id="copyOOC" title="캐릭터 모티브 추출용 OOC를 클립보드에 복사">OOC 복사</button><button class="btn" id="openProject">불러오기</button><input id="projectFile" type="file" accept=".json,application/json" hidden><button class="btn" id="saveProject">프로젝트 저장</button><select id="resolution" class="exportselect" aria-label="PNG 해상도"><option value="2">2× · 2880px</option><option value="3" selected>3× · 4320px</option><option value="4">4× · 5760px</option></select><button class="btn primary" id="export">PNG 저장 ↗</button></div></header>
 <main class="workspace"><section class="stage"><div class="stagebar"><span>LIVE PREVIEW / 1440 × 1020</span><label><input type="checkbox" id="movePanels"> 패널 위치 이동</label></div><div class="canvaswrap" id="canvaswrap"><canvas id="poster" width="1440" height="1020" aria-label="캐릭터 모티브 보드 미리보기"></canvas></div><div class="stagefoot"><span>이미지 드래그: 위치 이동 · 휠: 확대/축소 · 패널 이동은 상단 체크</span><button class="btn" id="resetLayout">배치 초기화</button></div></section><aside class="side"><div class="sidehead"><strong>편집 에디</strong><p>각 탭에서 이미지와 텍스트를 수정하면 바로 반영됩니다.</p></div><nav class="tabs" id="tabs" aria-label="편집 메뉴"><button data-tab="general" class="active">기본</button><button data-tab="motifs">인물</button><button data-tab="music">음악</button><button data-tab="palette">컬러</button><button data-tab="works">작품</button></nav><div class="editor" id="editor"></div></aside></main><div class="toast" id="toast" role="status"></div>
 <script>
 'use strict';
@@ -60,6 +61,27 @@ function draw(target,scale){recordingHits=target===canvas;if(recordingHits)hitIm
 const $=id=>document.getElementById(id);function el(tag,cls,content){const e=document.createElement(tag);if(cls)e.className=cls;if(content!==undefined)e.textContent=content;return e}function section(s){return el('div','sectiontitle',s)}function field(label,value,change,opts={}){const f=el('label','field');f.append(el('span','',label));const i=el(opts.multiline?'textarea':'input');if(!opts.multiline)i.type=opts.type||'text';if(opts.min!==undefined)i.min=opts.min;if(opts.max!==undefined)i.max=opts.max;if(opts.step!==undefined)i.step=opts.step;if(opts.maxLength)i.maxLength=opts.maxLength;i.value=value;i.addEventListener('input',()=>{change(opts.type==='range'?Number(i.value):i.value);requestDraw()});f.append(i);if(opts.hint)f.append(el('small','',opts.hint));return f}
 function selectField(label,value,options,change){const f=el('label','field');f.append(el('span','',label));const s=el('select');for(const [v,t] of options){const o=el('option','',t);o.value=v;s.append(o)}s.value=value;s.onchange=()=>{change(s.value);requestDraw()};f.append(s);return f}
 function toast(message){const t=$('toast');t.textContent=message;t.style.display='block';clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.style.display='none',2600)}
+
+const OOC_TEXT = "[OOC: 이전 롤플레잉 중단. {{char}}의 설정·성격·서사·외관을 종합적으로 분석하여 캐릭터 모티브 항목을 출력한다.\n\n- 모티브 문장: 캐릭터의 본질을 관통하는 인용구 한 문장\n- 모티브 캐릭터 (3명): 이름 / 등장 작품명\n- 메인 테마곡 (1곡): 곡명 / 아티스트\n- 서브 테마곡 (3곡): 곡명 / 아티스트\n- 컬러 팔레트 (4색): 색상명 / HEX 코드\n- 모티브 작품 (3개): 작품명 / 작가 또는 감독\n\n실존하는 문장/작품/캐릭터/음악을 선정하며, 단순한 외관이나 분위기의 유사성뿐만이 아니라 기존 대화와 서사, 내면·가치관·서사적 공통점을 우선한다. 실제 창작 모티브가 명시되지 않았다면 해석에 기반하여 선정한다. 선정 이유 및 부가 설명은 생략한다.]";
+async function copyOOC(){
+  try {
+    if(!navigator.clipboard || !navigator.clipboard.writeText) throw new Error('Clipboard unavailable');
+    await navigator.clipboard.writeText(OOC_TEXT);
+  } catch (_) {
+    const area=document.createElement('textarea');
+    const previous=document.activeElement;
+    area.value=OOC_TEXT;
+    area.setAttribute('readonly','');
+    area.style.cssText='position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none;';
+    document.body.append(area);
+    let copied=false;
+    try {area.focus();area.select();area.setSelectionRange(0,area.value.length);copied=document.execCommand('copy');} catch (_) {} finally {area.remove();if(previous)previous.focus();}
+    if(!copied){window.prompt('자동 복사가 차단되었습니다. 아래 OOC를 복사해 주세요.',OOC_TEXT);return;}
+  }
+  toast('OOC가 클립보드에 복사되었습니다.');
+}
+$('copyOOC').addEventListener('click',copyOOC);
+
 async function readImage(file){if(!file.type.startsWith('image/'))throw Error('이미지 파일을 선택해 주세요.');const data=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(file)});const img=new Image();img.src=data;await img.decode();cache.set(data,img);return data}
 function uploader(label,value,change){const wrap=el('div','upload'),thumb=el('div','thumb');const show=src=>{thumb.replaceChildren();if(src){const im=el('img');im.src=src;im.alt='';thumb.append(im)}else thumb.textContent='NO IMG'};show(value);const box=el('div','uploadbuttons'),input=el('input');input.type='file';input.accept='image/*';const add=el('button','btn',label+' 업로드');add.type='button';add.onclick=()=>input.click();const del=el('button','btn danger','이미지 제거');del.type='button';del.onclick=()=>{change('');show('');requestDraw()};input.onchange=async()=>{const f=input.files[0];if(!f)return;try{const src=await readImage(f);change(src);show(src);requestDraw()}catch(e){toast(e.message||'이미지를 읽지 못했습니다.')}finally{input.value=''}};box.append(add,del,input);wrap.append(thumb,box);return wrap}
 function colorField(label,value,change){const f=el('div','colorfield');f.append(el('span','',label));const row=el('div','colorrow'),pick=el('input'),hex=el('input');pick.type='color';pick.value=value;pick.setAttribute('aria-label',label);hex.type='text';hex.value=value.toUpperCase();hex.maxLength=7;hex.setAttribute('aria-label',label+' HEX');function update(v){pick.value=v;hex.value=v.toUpperCase();change(v.toUpperCase());requestDraw()}pick.oninput=()=>update(pick.value);hex.oninput=()=>{if(/^#[0-9a-f]{6}$/i.test(hex.value)){pick.value=hex.value;change(hex.value.toUpperCase());requestDraw()}};hex.onblur=()=>{hex.value=pick.value.toUpperCase()};row.append(pick,hex);f.append(row);return f}
